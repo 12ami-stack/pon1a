@@ -1,0 +1,147 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>CSS Tennis Game - Window Corner Scores</title>
+    <style>
+        body {
+            margin: 0; padding: 0; background-color: #111;
+            display: flex; justify-content: center; align-items: center;
+            height: 100vh; overflow: hidden; font-family: 'Courier New', Courier, monospace;
+        }
+        #game-container {
+            position: relative; width: 800px; height: 400px;
+            background-color: #2c5e3b; border: 4px solid #fff;
+            border-radius: 8px; box-shadow: 0 10px 20px rgba(0,0,0,0.5); overflow: hidden;
+        }
+        /* ブラウザの画面左上端・右上端に完全固定するスコアボード */
+        .window-score {
+            position: fixed; top: 20px;
+            color: #fff; font-size: 18px; font-weight: bold;
+            z-index: 10; background: rgba(255, 255, 255, 0.1);
+            padding: 6px 14px; border-radius: 4px; pointer-events: none;
+            border: 1px solid rgba(255, 255, 255, 0.2);
+            letter-spacing: 1px;
+        }
+        #player-score-box { left: 20px; }
+        #ai-score-box { right: 20px; }
+
+        .line { position: absolute; background-color: #fff; }
+        .net { top: 0; left: 50%; width: 4px; height: 100%; transform: translateX(-50%); }
+        .baseline { top: 20px; bottom: 20px; width: 4px; }
+        .baseline-left { left: 50px; }
+        .baseline-right { right: 50px; }
+        .service-line-top { top: 100px; left: 50px; right: 50px; height: 4px; }
+        .service-line-bottom { bottom: 100px; left: 50px; right: 50px; height: 4px; }
+        .center-service-line { top: 100px; bottom: 100px; left: 50%; width: 2px; transform: translateX(-50%); }
+        .racket {
+            position: absolute; width: 12px; height: 120px;
+            background-color: #e0e0e0; border-radius: 4px; box-shadow: 0 0 10px rgba(255,255,255,0.5); z-index: 2;
+        }
+        #player-racket { left: 20px; top: 140px; }
+        #ai-racket { right: 20px; top: 140px; }
+        #ball {
+            position: absolute; width: 16px; height: 16px; background-color: #d8ec3b;
+            border-radius: 50%; box-shadow: 0 0 10px #d8ec3b; top: 192px; left: 392px; z-index: 2;
+        }
+        #controls-guide {
+            position: absolute; bottom: 20px; color: rgba(255,255,255,0.7); font-size: 14px;
+            background: rgba(0,0,0,0.6); padding: 8px 16px; border-radius: 6px; pointer-events: none; font-family: sans-serif; text-align: center; z-index: 3;
+        }
+        #message {
+            position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%);
+            color: #fff; font-size: 36px; font-weight: bold; text-shadow: 2px 2px 4px #000;
+            display: none; text-align: center; background: rgba(0, 0, 0, 0.8); padding: 20px 40px; border-radius: 10px; border: 2px solid #fff; z-index: 10;
+        }
+        .restart-tip { font-size: 18px; color: #ccc; margin-top: 10px; }
+    </style>
+</head>
+<body>
+
+<!-- ブラウザの両端に独立して配置 -->
+<div id="player-score-box" class="window-score">PLAYER: <span id="player-score">0</span></div>
+<div id="ai-score-box" class="window-score">AI: <span id="ai-score">0</span></div>
+
+<div id="game-container">
+    <div class="line net"></div>
+    <div class="line baseline baseline-left"></div>
+    <div class="line baseline baseline-right"></div>
+    <div class="line service-line-top"></div>
+    <div class="line service-line-bottom"></div>
+    <div class="line center-service-line"></div>
+    <div id="player-racket" class="racket"></div>
+    <div id="ai-racket" class="racket"></div>
+    <div id="ball"></div>
+    <div id="message"><span id="result-text">YOU WIN!</span><div class="restart-tip">PRESS ENTER TO RESTART</div></div>
+</div>
+<div id="controls-guide">操作: ▲ 矢印キー（上移動） / ▼ 矢印キー（下移動）</div>
+
+<script>
+    const container = document.getElementById('game-container'), ball = document.getElementById('ball');
+    const playerRacket = document.getElementById('player-racket'), aiRacket = document.getElementById('ai-racket');
+    const playerScoreEl = document.getElementById('player-score'), aiScoreEl = document.getElementById('ai-score');
+    const messageEl = document.getElementById('message'), resultTextEl = document.getElementById('result-text');
+
+    let ballX = 392, ballY = 192, ballSpeedX = 5, ballSpeedY = 5, playerScore = 0, aiScore = 0, isPlaying = true;
+    let playerY = 140;
+    const racketHeight = 120, containerHeight = 400, keys = { ArrowUp: false, ArrowDown: false };
+
+    window.addEventListener('keydown', (e) => {
+        if (e.code === 'ArrowUp' || e.code === 'ArrowDown') { keys[e.code] = true; e.preventDefault(); }
+        if (e.code === 'Enter' && !isPlaying) restartGame();
+    });
+    window.addEventListener('keyup', (e) => { if (e.code === 'ArrowUp' || e.code === 'ArrowDown') keys[e.code] = false; });
+
+    function gameLoop() {
+        if (!isPlaying) return;
+        if (keys.ArrowUp) playerY -= 9;
+        if (keys.ArrowDown) playerY += 9;
+        playerY = Math.max(0, Math.min(containerHeight - racketHeight, playerY));
+        playerRacket.style.top = playerY + 'px';
+
+        ballX += ballSpeedX; ballY += ballSpeedY;
+        if (ballY <= 0 || ballY >= containerHeight - 16) ballSpeedY = -ballSpeedY;
+
+        if (ballX <= playerRacket.clientWidth + playerRacket.offsetLeft) {
+            if (ballY + 16 >= playerY && ballY <= playerY + racketHeight) {
+                ballSpeedX = -ballSpeedX * 1.1;
+                ballSpeedY = (ballY + 8 - (playerY + racketHeight / 2)) * 0.35;
+            } else if (ballX <= 0) { aiScore++; updateScore(); if (aiScore < 5) resetBall(); }
+        }
+        if (ballX + 16 >= aiRacket.offsetLeft) {
+            const aiY = aiRacket.offsetTop;
+            if (ballY + 16 >= aiY && ballY <= aiY + racketHeight) {
+                ballSpeedX = -ballSpeedX * 1.1;
+                ballSpeedY = (ballY + 8 - (aiY + racketHeight / 2)) * 0.35;
+            } else if (ballX >= container.clientWidth - 16) { playerScore++; updateScore(); if (playerScore < 5) resetBall(); }
+        }
+        ball.style.left = ballX + 'px'; ball.style.top = ballY + 'px';
+
+        const aiCenter = aiRacket.offsetTop + racketHeight / 2;
+        aiRacket.style.top = Math.max(0, Math.min(containerHeight - racketHeight, aiRacket.offsetTop + (aiCenter < ballY ? 6 : -6))) + 'px';
+
+        requestAnimationFrame(gameLoop);
+    }
+
+    function resetBall() {
+        ballX = 392; ballY = 192; ballSpeedX = 5 * (ballSpeedX > 0 ? -1 : 1); ballSpeedY = 5;
+    }
+    function updateScore() {
+        playerScoreEl.textContent = playerScore; aiScoreEl.textContent = aiScore;
+        if (playerScore >= 5 || aiScore >= 5) {
+            isPlaying = false;
+            resultTextEl.textContent = `GAME OVER - ${playerScore >= 5 ? 'YOU' : 'AI'} WIN!`;
+            messageEl.style.display = 'block';
+        }
+    }
+    function restartGame() {
+        playerScore = 0; aiScore = 0; updateScore();
+        playerY = 140; playerRacket.style.top = '140px'; aiRacket.style.top = '140px';
+        resetBall(); messageEl.style.display = 'none'; isPlaying = true;
+        requestAnimationFrame(gameLoop);
+    }
+    requestAnimationFrame(gameLoop);
+</script>
+</body>
+</html>
